@@ -254,7 +254,8 @@
         <div id="editorHintClose" style="margin-top:6px; text-align:right; cursor:pointer; color:var(--teal); font-weight:700">✕ বুঝেছি, লুকান</div></div>
       <div id="editorHintChip">ℹ️ সাহায্য দেখান</div>
       <div class="row" style="margin-bottom:10px">
-        <button class="btn btn-teal" id="addBoxBtn">➕ বক্স যোগ</button>
+        <button class="btn btn-teal" id="addLogoBtn">🖼️ লোগো বক্স</button>
+        <button class="btn btn-teal" id="addInfoBtn">ℹ️ ইনফো বক্স</button>
         <button class="btn btn-ghost" id="addTextBtn">✍️ কাস্টম টেক্সট</button>
         <button class="btn btn-ghost" id="undoBtn" style="flex:0 0 52px" disabled>↩️</button>
       </div>
@@ -282,7 +283,6 @@
           <button data-t="white">সাদা</button>
           <button data-t="logo">লোগো</button>
           <button data-t="text">ইনফো</button>
-          <button data-t="both">লোগো+ইনফো</button>
           <button data-t="custom">কাস্টম</button>
         </div>
         <div id="customWrap" class="hidden">
@@ -447,9 +447,27 @@ function doUndo(){
   selectedBoxIdx = -1; hideBoxPanel(); renderBoxes(); refreshUndoBtn(); refreshDirty();
   toast("আগের অবস্থায় ফেরানো হলো");
 }
+/* পুরোনো "লোগো+ইনফো" একসাথে বক্সকে আলাদা ইনফো ও লোগো বক্সে ভাগ করা */
+function splitBothBoxes(boxes){
+  const out=[];
+  (boxes||[]).forEach(b=>{
+    if(!b || b.type!=="both"){ out.push(b); return; }
+    const info={...b, id:uid4(), type:"text", w:b.w*0.64};
+    const logo={...b, id:uid4(), type:"logo", x:b.x+b.w*0.66, w:b.w*0.34};
+    delete info.text; delete logo.text;
+    out.push(info, logo);
+  });
+  return out;
+}
 function loadWorking(){
-  workingBoxes = (activeProfileId && profiles[activeProfileId])
+  const raw = (activeProfileId && profiles[activeProfileId])
     ? deepCopy(profiles[activeProfileId].boxes||[]) : [];
+  workingBoxes = splitBothBoxes(raw);
+  if(activeProfileId && profiles[activeProfileId] &&
+     JSON.stringify(workingBoxes)!==JSON.stringify(raw)){
+    /* মেমরিতে আলাদা করে রাখা হলো; পরের প্রোফাইল সেভে ক্লাউডেও আলাদা বক্স যাবে */
+    profiles[activeProfileId].boxes = deepCopy(workingBoxes);
+  }
   selectedBoxIdx = -1;
   _undoStack = []; refreshUndoBtn();
   clearDirty();
@@ -708,7 +726,7 @@ $("importProfilesInput").onchange = async e=>{
     for(const key of Object.keys(incoming)){
       const p = incoming[key]; if(!p || !p.name) continue;
       const id = uid4();                 // নতুন id — বিদ্যমান প্রোফাইলের সাথে সংঘর্ষ এড়াতে
-      profiles[id] = { name:p.name, boxes: deepCopy(p.boxes||[]) };
+      profiles[id] = { name:p.name, boxes: splitBothBoxes(deepCopy(p.boxes||[])) };
       if(!(await persistProfile(id))) cloudFailures++;
       count++;
     }
@@ -1023,7 +1041,6 @@ function defaultSizeFor(type){
     w = Math.max(0.05, Math.min(0.45, w));
     return {w, h};
   }
-  if(type==="both") return {w:0.52, h:0.085};
   if(type==="custom") return {w:0.40, h:0.045};
   // text (branding info): 4 short lines
   return {w:0.45, h:0.08};
@@ -1032,8 +1049,9 @@ function addBox(type){
   if(!activeProfileId){ toast("আগে একটা প্রোফাইল বানান/বাছুন"); return; }
   if(!pdfDoc){ toast("আগে PDF আপলোড করুন"); return; }
   const s=defaultSizeFor(type);
+  const off=(workingBoxes.length%4)*0.03;
   const nb={ id:uid4(), page:pageNum, all:false, type:type, locked:false, fontScale:1,
-    x:0.08, y:0.06, w:s.w, h:s.h };
+    x:Math.min(0.08+off, Math.max(0,1-s.w)), y:Math.min(0.06+off, Math.max(0,1-s.h)), w:s.w, h:s.h };
   if(type==="custom") nb.text="";
   pushUndo();
   workingBoxes.push(nb);
@@ -1041,7 +1059,8 @@ function addBox(type){
   renderBoxes(); showBoxPanel();
   $("boxPanel").scrollIntoView({behavior:"smooth", block:"nearest"});
 }
-$("addBoxBtn").onclick  = ()=> addBox("both");
+$("addLogoBtn").onclick = ()=> addBox("logo");
+$("addInfoBtn").onclick = ()=> addBox("text");
 $("addTextBtn").onclick = ()=> addBox("custom");
 
 /* ---------- Box settings panel ---------- */
@@ -1058,7 +1077,7 @@ function showBoxPanel(){
   } else {
     $("customWrap").classList.add("hidden");
   }
-  const hasText = (b.type==="text"||b.type==="custom"||b.type==="both");
+  const hasText = (b.type==="text"||b.type==="custom");
   $("fontSizeRow").classList.toggle("hidden", !hasText);
   if(hasText){
     if(!b.fontScale) b.fontScale=1;
@@ -1125,9 +1144,9 @@ $("generateBtn").onclick = async ()=>{
   if(!libsReady()){ toast("PDF লাইব্রেরি লোড হয়নি — ইন্টারনেট দরকার"); return; }
   if(!activeProfileId || currentBoxes().length===0){ toast("অন্তত একটা বক্স আঁকুন"); return; }
   const warnings=[];
-  if(currentBoxes().some(b=>b.type==="logo"||b.type==="both") && !branding.logo)
+  if(currentBoxes().some(b=>b.type==="logo") && !branding.logo)
     warnings.push("লোগোর বক্স আছে, কিন্তু ব্র্যান্ডিংয়ে লোগো আপলোড করা নেই");
-  if(currentBoxes().some(b=>b.type==="text"||b.type==="both")){
+  if(currentBoxes().some(b=>b.type==="text")){
     const missing=[["নাম",branding.name],["ঠিকানা",branding.addr],["ইমেইল",branding.email],["ফোন",branding.phone]]
       .filter(([,v])=>!(v||"").trim()).map(([k])=>k);
     if(missing.length) warnings.push("ব্র্যান্ডিংয়ে "+missing.join(", ")+" খালি আছে");
