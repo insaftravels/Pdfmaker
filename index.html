@@ -321,6 +321,11 @@
         <button class="btn btn-ghost" id="saveProfileBtn">💾 প্রোফাইল সেভ</button>
         <button class="btn btn-orange" id="generateBtn" style="flex:2">✨ নতুন PDF তৈরি করুন</button>
       </div>
+      <div style="height:10px"></div>
+      <input type="file" id="batchInput" accept="application/pdf" multiple style="display:none" />
+      <button class="btn btn-teal btn-block" id="batchBtn">📚 একসাথে অনেক টিকেট তৈরি করুন</button>
+      <div class="hint">একই সোর্সের একাধিক PDF বাছুন (সর্বোচ্চ ২০টি)। এই প্রোফাইলের বক্স সবগুলোতে বসিয়ে আলাদা আলাদা PDF তৈরি হবে।</div>
+      <div id="batchResults"></div>
     </div>
   </div>
 
@@ -891,7 +896,7 @@ function buildTextImage(lines, scale){
 /* content regions inside a box (fractions of the box) */
 function boxRegions(b){
   if(b.type==="white") return [];
-  if(b.type==="logo")  return [{kind:"logo", fit:"fill", x:0,y:0,w:1,h:1}];
+  if(b.type==="logo")  return [{kind:"logo", fit:"contain", x:0,y:0,w:1,h:1}];
   if(b.type==="text")  return [{kind:"text", x:0,y:0,w:1,h:1}];
   if(b.type==="custom")return [{kind:"text", x:0,y:0,w:1,h:1}];
   // both
@@ -908,6 +913,7 @@ function renderBoxes(){
     el.className="rbox"+(i===selectedBoxIdx?" sel":"")+(b.locked?" locked":"")+(noWhite?" nowhite":"");
     el.style.left=(b.x*renderW)+"px"; el.style.top=(b.y*renderH)+"px";
     el.style.width=bw+"px"; el.style.height=bh+"px";
+    if(!noWhite){ const c=sampleCanvasColor(b); if(c) el.style.background=c; }
     el.dataset.idx=i;
     const tag=document.createElement("div"); tag.className="tag";
     tag.textContent=(b.locked?"🔒 ":"")+TYPE_LABEL[b.type]+(b.all?" · সব":""); el.appendChild(tag);
@@ -944,6 +950,30 @@ function renderBoxes(){
     }
     ov.appendChild(el);
   });
+}
+/* বক্সের চারপাশের টিকেটের রং নমুনা নেওয়া (ঢাকার রং মেলাতে) */
+function medianColor(px){
+  if(!px.length) return null;
+  const ch=[0,1,2].map(i=>{ const v=px.map(q=>q[i]).sort((a,b)=>a-b); return v[Math.floor(v.length/2)]; });
+  return ch;
+}
+function sampleCanvasColor(b){
+  try{
+    const cv=$("pdfCanvas"); if(!cv.width) return null;
+    const cx=cv.getContext("2d");
+    const x=b.x*cv.width, y=b.y*cv.height, w=b.w*cv.width, h=b.h*cv.height, o=3;
+    const pts=[];
+    for(let i=0;i<=10;i++){
+      pts.push([x+w*i/10,y-o],[x+w*i/10,y+h+o],[x-o,y+h*i/10],[x+w+o,y+h*i/10]);
+    }
+    const px=[];
+    pts.forEach(([qx,qy])=>{
+      qx=Math.round(Math.max(0,Math.min(cv.width-1,qx)));
+      qy=Math.round(Math.max(0,Math.min(cv.height-1,qy)));
+      const d=cx.getImageData(qx,qy,1,1).data; px.push([d[0],d[1],d[2]]);
+    });
+    const m=medianColor(px); return m?`rgb(${m[0]},${m[1]},${m[2]})`:null;
+  }catch(_){ return null; }
 }
 function esc(s){ return (s||"").replace(/[<>&]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c])); }
 
@@ -987,6 +1017,31 @@ ov.addEventListener("pointerdown", e=>{
   }
   // empty area: do nothing → let the page scroll normally
 });
+/* বক্স সোজা লাইনে আটকানো: পেজের কিনারা/মাঝখান ও অন্য বক্সের লাইন */
+function snapTargets(excludeIdx){
+  const xs=[0,0.5,1], ys=[0,0.5,1];
+  currentBoxes().forEach((o,i)=>{
+    if(i===excludeIdx || !(o.all || o.page===pageNum)) return;
+    xs.push(o.x, o.x+o.w/2, o.x+o.w); ys.push(o.y, o.y+o.h/2, o.y+o.h);
+  });
+  return {xs,ys};
+}
+function snapVal(v, targets, thr){
+  let best=null, bd=thr;
+  targets.forEach(t=>{ const d=Math.abs(t-v); if(d<bd){ bd=d; best=t; } });
+  return best;
+}
+function snapMove(b, idx){
+  const {xs,ys}=snapTargets(idx), thr=0.01;
+  // বাম/মাঝ/ডান — যেটা সবচেয়ে কাছে সেটায় আটকাও
+  const candX=[[b.x,0],[b.x+b.w/2,b.w/2],[b.x+b.w,b.w]];
+  let bx=b.x, bd=thr;
+  candX.forEach(([v,off])=>{ const sv=snapVal(v,xs,thr); if(sv!==null && Math.abs(sv-v)<bd){ bd=Math.abs(sv-v); bx=sv-off; } });
+  const candY=[[b.y,0],[b.y+b.h/2,b.h/2],[b.y+b.h,b.h]];
+  let by=b.y; bd=thr;
+  candY.forEach(([v,off])=>{ const sv=snapVal(v,ys,thr); if(sv!==null && Math.abs(sv-v)<bd){ bd=Math.abs(sv-v); by=sv-off; } });
+  b.x=clamp01(bx,b.w); b.y=clamp01(by,b.h);
+}
 ov.addEventListener("pointermove", e=>{
   if(!mode) return;
   _dragChanged=true;
@@ -997,6 +1052,7 @@ ov.addEventListener("pointermove", e=>{
     const dx=(px-startX)/renderW, dy=(py-startY)/renderH;
     const b=currentBoxes()[activeIdx];
     b.x=clamp01(originBox.x+dx, originBox.w); b.y=clamp01(originBox.y+dy, originBox.h);
+    snapMove(b, activeIdx);
     renderBoxes();
   } else if(mode==="resize"){
     const b=currentBoxes()[activeIdx];
@@ -1011,6 +1067,17 @@ ov.addEventListener("pointermove", e=>{
     }
     if(nw<MINW){ if(resizeCorner==="tl") nx=originBox.x+originBox.w-MINW; nw=MINW; }
     if(nh<MINH){ if(resizeCorner==="tl") ny=originBox.y+originBox.h-MINH; nh=MINH; }
+    // resize-এর কিনারা সোজা লাইনে আটকাও
+    const {xs,ys}=snapTargets(activeIdx), thr=0.01;
+    if(resizeCorner==="br"){
+      const sr=snapVal(nx+nw,xs,thr), sb=snapVal(ny+nh,ys,thr);
+      if(sr!==null) nw=sr-nx; if(sb!==null) nh=sb-ny;
+    }else{
+      const r=nx+nw, bot=ny+nh;
+      const sl=snapVal(nx,xs,thr), st=snapVal(ny,ys,thr);
+      if(sl!==null) nx=sl; if(st!==null) ny=st; nw=r-nx; nh=bot-ny;
+    }
+    if(nw<MINW) nw=MINW; if(nh<MINH) nh=MINH;
     nx=Math.max(0,nx); ny=Math.max(0,ny);
     nw=Math.min(nw,1-nx); nh=Math.min(nh,1-ny);
     b.x=nx; b.y=ny; b.w=nw; b.h=nh;
@@ -1137,6 +1204,38 @@ $("delBoxBtn").onclick = ()=>{
   hideBoxPanel(); renderBoxes();
 };
 
+/* ---------- যাত্রীর নাম ও ফাইলের নাম ---------- */
+function cleanNamePart(t){
+  return (t||"").toUpperCase().replace(/[^A-Z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,40);
+}
+function passengerNameFromText(text){
+  const t=(text||"").replace(/\s+/g," ");
+  const pats=[
+    /(?:passenger\s*name|name\s*of\s*passenger|travell?er\s*name|passenger)\s*[:\-]?\s*([A-Za-z][A-Za-z .'/\-]{2,40}?)(?=\s+(?:ticket|flight|date|pnr|booking|e-?ticket|mr\b|ms\b|mrs\b|adult|child|infant|from|to|departure|arrival|class|seat|gate|terminal)\b|\s*[:|]|$)/i,
+    /\b(?:MR|MS|MRS|MISS)\.?\s+([A-Z][A-Z .'/\-]{2,40}?)(?=\s+(?:ticket|flight|date|pnr|booking|adult|child|from|to|departure|arrival|class|seat)\b|\s*[:|]|$)/,
+    /\b([A-Z]{2,}(?:\s+[A-Z]{2,}){1,3})\s*\/\s*(?:MR|MS|MRS|MISS)\b/
+  ];
+  for(const re of pats){
+    const m=t.match(re);
+    if(m){ const n=cleanNamePart(m[1].replace(/\b(MR|MS|MRS|MISS)\b/gi,"")); if(n.length>=3) return n; }
+  }
+  return "";
+}
+async function outputNameFor(doc, fallback){
+  try{
+    let text="";
+    for(let p=1;p<=Math.min(2,doc.numPages);p++){
+      const page=await doc.getPage(p);
+      const tc=await page.getTextContent();
+      text+=" "+tc.items.map(i=>i.str).join(" ");
+    }
+    const name=passengerNameFromText(text);
+    if(name) return "INSAF-"+name+"-TICKET.pdf";
+  }catch(_){}
+  const fb=cleanNamePart(fallback);
+  return (fb?fb+"-":"")+"INSAF-TICKET.pdf";
+}
+
 /* ---------- GENERATE: stamp branding onto PDF (pdf-lib) ---------- */
 let _outBytes=null, _outName="ticket-insaf.pdf";
 $("generateBtn").onclick = async ()=>{
@@ -1157,7 +1256,7 @@ $("generateBtn").onclick = async ()=>{
   $("generateBtn").disabled=true; $("generateBtn").textContent="তৈরি হচ্ছে… ০%";
   try{
     _outBytes = await buildPdf(pct => { $("generateBtn").textContent="তৈরি হচ্ছে… "+toBn(pct)+"%"; });
-    _outName = sourceFileName+"-insaf.pdf";
+    _outName = await outputNameFor(pdfDoc, sourceFileName);
     await openPreview(_outBytes);
   }catch(err){
     console.error(err); toast("সমস্যা: "+(err.message||err));
@@ -1227,7 +1326,8 @@ function loadImageEl(src){
     img.src=src;
   });
 }
-async function buildPdfFlatten(onProgress){
+async function buildPdfFlatten(onProgress, srcDoc, srcPages){
+  srcDoc=srcDoc||pdfDoc; srcPages=srcPages||pageCount;
   const { PDFDocument } = PDFLib;
   const out = await PDFDocument.create();
   const logoEl = branding.logo ? await loadImageEl(branding.logo).catch(()=>null) : null;
@@ -1240,8 +1340,8 @@ async function buildPdfFlatten(onProgress){
     return textEls[url];
   }
 
-  for(let p=1; p<=pageCount; p++){
-    const page = await pdfDoc.getPage(p);
+  for(let p=1; p<=srcPages; p++){
+    const page = await srcDoc.getPage(p);
     const base = page.getViewport({scale:1});
     // প্রায় 250 DPI; বড় পৃষ্ঠায় canvas যেন অতিরিক্ত বড় না হয় তাই cap
     let scale = 250/72;
@@ -1261,7 +1361,7 @@ async function buildPdfFlatten(onProgress){
       const bw=b.w*canvas.width, bh=b.h*canvas.height;
       if(b.type!=="text" && b.type!=="custom"){
         const bleed=Math.max(1,scale);
-        ctx.fillStyle="#fff";
+        ctx.fillStyle=sampleCoverCss(ctx,canvas,bx,by,bw,bh);
         ctx.fillRect(bx-bleed,by-bleed,bw+2*bleed,bh+2*bleed);
       }
       for(const rg of boxRegions(b)){
@@ -1288,16 +1388,30 @@ async function buildPdfFlatten(onProgress){
     const jpg=await out.embedJpg(new Uint8Array(await blob.arrayBuffer()));
     const outPage=out.addPage([base.width,base.height]);
     outPage.drawImage(jpg,{x:0,y:0,width:base.width,height:base.height});
-    if(onProgress) onProgress(Math.round(p/pageCount*100));
+    if(onProgress) onProgress(Math.round(p/srcPages*100));
   }
   cleanPdfMetadata(out);
   return await out.save();
 }
 
-async function buildPdf(onProgress){
-  if($("secureFlatten") && $("secureFlatten").checked) return buildPdfFlatten(onProgress);
+function sampleCoverCss(ctx,canvas,bx,by,bw,bh){
+  try{
+    const o=Math.max(2,Math.round(canvas.width*0.004)), px=[];
+    for(let i=0;i<=10;i++){
+      [[bx+bw*i/10,by-o],[bx+bw*i/10,by+bh+o],[bx-o,by+bh*i/10],[bx+bw+o,by+bh*i/10]].forEach(([qx,qy])=>{
+        qx=Math.round(Math.max(0,Math.min(canvas.width-1,qx)));
+        qy=Math.round(Math.max(0,Math.min(canvas.height-1,qy)));
+        const d=ctx.getImageData(qx,qy,1,1).data; px.push([d[0],d[1],d[2]]);
+      });
+    }
+    const m=medianColor(px); return m?`rgb(${m[0]},${m[1]},${m[2]})`:"#fff";
+  }catch(_){ return "#fff"; }
+}
+async function buildPdf(onProgress, srcBytes, srcDoc, srcPages){
+  if($("secureFlatten") && $("secureFlatten").checked)
+    return buildPdfFlatten(onProgress, srcDoc, srcPages);
   const { PDFDocument, rgb, PDFName } = PDFLib;
-  const doc = await PDFDocument.load(pdfBytes.slice());
+  const doc = await PDFDocument.load((srcBytes||pdfBytes).slice());
   const pages = doc.getPages();
   // পুরোনো annotation/link সরানো (সম্ভব হলে)
   pages.forEach(page=>{ try{ page.node.delete(PDFName.of("Annots")); }catch(_){} });
@@ -1337,8 +1451,9 @@ async function buildPdf(onProgress){
       // white cover — লোগো/লোগো+ইনফো বক্সে দরকার (অন্য এজেন্টের লোগো ঢাকতে)।
       // ইনফো/কাস্টম টেক্সট বক্সে কভার ছাড়াই টেক্সট বসবে (মূল ব্যাকগ্রাউন্ড অক্ষত থাকবে)।
       if(b.type!=="text" && b.type!=="custom"){
+        const cc=await coverColorRgb(srcDoc||pdfDoc, pi+1, b);
         page.drawRectangle({ x:bx-bleed, y:bottomY-bleed, width:bw+2*bleed, height:bh+2*bleed,
-          color: rgb(1,1,1) });
+          color: cc ? rgb(cc[0]/255,cc[1]/255,cc[2]/255) : rgb(1,1,1) });
       }
 
       for(const rg of boxRegions(b)){
@@ -1370,6 +1485,68 @@ async function buildPdf(onProgress){
   cleanPdfMetadata(doc);
   return await doc.save();
 }
+
+const _coverCache=new WeakMap();
+async function coverColorRgb(doc, pageNo, b){
+  try{
+    if(!doc) return null;
+    let perDoc=_coverCache.get(doc);
+    if(!perDoc){ perDoc={}; _coverCache.set(doc,perDoc); }
+    if(!perDoc[pageNo]){
+      const page=await doc.getPage(pageNo);
+      const vp=page.getViewport({scale:1});
+      const cv=document.createElement("canvas");
+      cv.width=Math.round(vp.width); cv.height=Math.round(vp.height);
+      const cx=cv.getContext("2d");
+      cx.fillStyle="#fff"; cx.fillRect(0,0,cv.width,cv.height);
+      await page.render({canvasContext:cx,viewport:vp}).promise;
+      perDoc[pageNo]=cv;
+    }
+    const cv=perDoc[pageNo], cx=cv.getContext("2d");
+    const css=sampleCoverCss(cx,cv,b.x*cv.width,b.y*cv.height,b.w*cv.width,b.h*cv.height);
+    const m=css.match(/\d+/g); return m?m.map(Number):null;
+  }catch(_){ return null; }
+}
+
+/* ---------- একসাথে অনেক টিকেট (batch) ---------- */
+$("batchBtn").onclick = ()=>{
+  if(!activeProfileId || currentBoxes().length===0){ toast("আগে প্রোফাইলে বক্স বসান"); return; }
+  if(!libsReady()){ toast("PDF লাইব্রেরি লোড হয়নি — ইন্টারনেট দরকার"); return; }
+  $("batchInput").click();
+};
+$("batchInput").onchange = async e=>{
+  const files=[...e.target.files].slice(0,20); e.target.value="";
+  if(!files.length) return;
+  const box=$("batchResults"); box.innerHTML="";
+  $("batchBtn").disabled=true;
+  let done=0, failed=0;
+  for(const f of files){
+    const row=document.createElement("div"); row.className="hint";
+    row.textContent="⏳ "+f.name; box.appendChild(row);
+    try{
+      if(f.size>MAX_PDF_BYTES) throw new Error("30 MB-এর বড়");
+      const bytes=new Uint8Array(await f.arrayBuffer());
+      const head=new TextDecoder().decode(bytes.slice(0,5));
+      if(head!=="%PDF-") throw new Error("PDF নয়");
+      const doc=await pdfjsLib.getDocument({data:bytes.slice()}).promise;
+      if(doc.numPages>MAX_PDF_PAGES) throw new Error("50 পৃষ্ঠার বেশি");
+      const out=await buildPdf(null, bytes, doc, doc.numPages);
+      const name=await outputNameFor(doc, f.name.replace(/\.pdf$/i,""));
+      const url=URL.createObjectURL(new Blob([out],{type:"application/pdf"}));
+      row.innerHTML="";
+      const a=document.createElement("a"); a.href=url; a.download=name;
+      a.textContent="⬇️ "+name; a.style.fontWeight="700";
+      row.appendChild(a); done++;
+    }catch(err){
+      console.error(err); failed++;
+      row.textContent="⚠️ "+f.name+" — "+pdfErrorMessage(err);
+    }
+    $("batchBtn").textContent="📚 তৈরি হচ্ছে… "+toBn(done+failed)+"/"+toBn(files.length);
+  }
+  $("batchBtn").disabled=false;
+  $("batchBtn").textContent="📚 একসাথে অনেক টিকেট তৈরি করুন";
+  toast(toBn(done)+"টা তৈরি"+(failed?", "+toBn(failed)+"টা ব্যর্থ":"")+" ✓");
+};
 
 /* ---------- Tabs ---------- */
 document.querySelectorAll(".nav button").forEach(btn=>{
