@@ -232,7 +232,7 @@
           <button class="btn btn-ghost" id="importProfilesBtn" style="flex:1">⬆️ ইমপোর্ট</button>
         </div>
         <input type="file" id="importProfilesInput" accept="application/json" style="display:none" />
-        <div class="hint">প্রতিটা টিকেট সোর্সের (যেমন S.A FLY) জন্য একবার বক্স সেট করুন। পরে শুধু প্রোফাইল বেছে PDF আপলোড করলেই হবে।</div>
+        <div class="hint">প্রতিটা টিকেট সোর্সের (যেমন INSAF TRAVELS) জন্য একবার বক্স সেট করুন। পরে শুধু প্রোফাইল বেছে PDF আপলোড করলেই হবে।</div>
       </div>
     </div>
 
@@ -656,7 +656,7 @@ $("profileSelect").onchange = e=>{
   loadWorking(); hideBoxPanel(); renderBoxes(); };
 $("newProfileBtn").onclick = async ()=>{
   if(!confirmDiscardIfDirty()) return;
-  const nm = prompt("নতুন সোর্সের নাম (যেমন: S.A FLY INTERNATIONAL)");
+  const nm = prompt("নতুন সোর্সের নাম (যেমন: INSAF TRAVELS)");
   if(!nm) return;
   const id=uid4(); profiles[id]={name:nm.trim(), boxes:[]}; activeProfileId=id;
   const ok = await persistProfile(id); refreshProfileSelect(); loadWorking(); renderBoxes();
