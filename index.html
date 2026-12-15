@@ -70,7 +70,7 @@
   .card.collapsible.collapsed h3 .chev{transform:rotate(-90deg);}
   .card.collapsible.collapsed .card-content{display:none;}
   label.fld{display:block; font-size:12.5px; color:var(--muted); margin:10px 0 4px;}
-  input[type=text], input[type=email], input[type=password], select{
+  input[type=text], select{
     width:100%; padding:11px 12px; border:1px solid var(--line); border-radius:10px;
     font-size:14px; font-family:inherit; background:#fbfcfe; color:var(--ink);
   }
@@ -159,6 +159,11 @@
   .logoprev img{height:54px; max-width:140px; border:1px solid var(--line); border-radius:8px;
     background:#fff; padding:4px;}
 
+  .checkrow{display:flex; gap:9px; align-items:flex-start; background:var(--teal-soft);
+    border-radius:10px; padding:10px 11px; margin:10px 0; font-size:13px; line-height:1.5; cursor:pointer;}
+  .checkrow input{width:19px; height:19px; margin:1px 0 0; flex:0 0 auto; accent-color:var(--teal);}
+  .checkrow small{display:block; color:var(--muted); font-size:12px;}
+
   /* bottom nav */
   .nav{position:fixed; bottom:0; left:0; right:0; z-index:40; background:#fff;
     border-top:1px solid var(--line); display:flex; max-width:640px; margin:0 auto;}
@@ -173,10 +178,6 @@
     background:var(--navy); color:#fff; padding:11px 18px; border-radius:24px; font-size:13px;
     z-index:99; box-shadow:0 4px 14px rgba(0,0,0,.25); opacity:0; transition:.25s; pointer-events:none;}
   .toast.show{opacity:1;}
-
-  /* auth screen */
-  #authScreen{min-height:80vh; display:flex; align-items:center; justify-content:center; padding:20px;}
-  #authScreen .card{width:100%; max-width:360px;}
 
   .splash{position:fixed; inset:0; background:linear-gradient(135deg,var(--navy),var(--navy2));
     display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; z-index:200; color:#fff;}
@@ -205,20 +206,6 @@
 <div class="topbar">
   <div class="brand">ইনসাফ টিকেট রিব্র্যান্ড <small>INSAF TRAVELS</small></div>
   <div class="mode-chip" id="modeChip">লোকাল মোড</div>
-</div>
-
-<!-- ============ AUTH (শুধু Firebase মোডে দেখা যাবে) ============ -->
-<div id="authScreen" class="hidden">
-  <div class="card">
-    <h3><span class="dot"></span> লগইন</h3>
-    <label class="fld">ইমেইল</label>
-    <input type="email" id="authEmail" autocomplete="username" />
-    <label class="fld">পাসওয়ার্ড</label>
-    <input type="password" id="authPass" autocomplete="current-password" />
-    <div style="height:12px"></div>
-    <button class="btn btn-primary btn-block" id="loginBtn">প্রবেশ করুন</button>
-    <div class="hint" id="authMsg" style="display:none"></div>
-  </div>
 </div>
 
 <!-- ============ MAIN APP ============ -->
@@ -324,6 +311,11 @@
       </div>
 
       <div style="height:12px"></div>
+      <label class="checkrow" for="secureFlatten">
+        <input type="checkbox" id="secureFlatten" checked />
+        <span><b>নিরাপদ আউটপুট (flatten)</b>
+        <small>ঢাকা আসল লেখা extract করা যাবে না, তবে আউটপুটের লেখা select/search করা যাবে না।</small></span>
+      </label>
       <div class="hint" style="background:#fff3e0">প্রোফাইল সেভ = এই সোর্সের বক্স সাজানো টেমপ্লেট হিসেবে রাখা (পরের বার একই থাকবে)। PDF তৈরি = এই টিকেটের আউটপুট বানানো।</div>
       <div class="row">
         <button class="btn btn-ghost" id="saveProfileBtn">💾 প্রোফাইল সেভ</button>
@@ -353,9 +345,6 @@
 
       <div style="height:14px"></div>
       <button class="btn btn-primary btn-block" id="saveBrandBtn">💾 ব্র্যান্ডিং সেভ করুন</button>
-    </div>
-    <div class="card" id="logoutCard" style="display:none">
-      <button class="btn btn-danger btn-block" id="logoutBtn">লগআউট</button>
     </div>
   </div>
 
@@ -400,11 +389,11 @@ function lsGet(k){ try{ return localStorage.getItem(k); }catch(e){ return (k in 
 function lsSet(k,v){ try{ localStorage.setItem(k,v); }catch(e){ _mem[k]=v; } }
 
 let USE_FB = !!(FIREBASE_CONFIG.apiKey && !FIREBASE_CONFIG.apiKey.includes("PASTE")) && (typeof firebase!=="undefined");
-let db=null, auth=null, uid="shared";   // লগইন নেই — সব ডেটা rebrand/shared এর নিচে
+let db=null, uid="shared";   // লগইন নেই — সব ডেটা rebrand/shared এর নিচে
 
 /* ---------- State ---------- */
-let branding = { name:"INSAF TRAVELS", addr:"443 Rong mahal tower, bandar bazar, sylhet",
-                 email:"info@insaftravelsbd.com", phone:"", logo:"" };
+let branding = { name:"INSAF TRAVELS", addr:"9th Floor, Rang Mahal Tower, Bandar Bazar, Sylhet",
+                 email:"info@insaftravelsbd.com", phone:"01715-274357 | WhatsApp: +966565789743", logo:"" };
 let profiles = {};            // {id: {name, boxes:[...]}}
 let activeProfileId = null;
 let pdfBytes = null;          // Uint8Array of source pdf
@@ -448,10 +437,14 @@ function pushUndo(){
   markDirty();
 }
 function refreshUndoBtn(){ const b=$("undoBtn"); if(b) b.disabled = _undoStack.length===0; }
+function refreshDirty(){
+  const saved = (activeProfileId && profiles[activeProfileId]) ? (profiles[activeProfileId].boxes||[]) : [];
+  if(JSON.stringify(workingBoxes)===JSON.stringify(saved)) clearDirty(); else markDirty();
+}
 function doUndo(){
   if(_undoStack.length===0) return;
   workingBoxes = _undoStack.pop();
-  selectedBoxIdx = -1; hideBoxPanel(); renderBoxes(); refreshUndoBtn();
+  selectedBoxIdx = -1; hideBoxPanel(); renderBoxes(); refreshUndoBtn(); refreshDirty();
   toast("আগের অবস্থায় ফেরানো হলো");
 }
 function loadWorking(){
@@ -484,7 +477,6 @@ function withTimeout(p, ms){
 }
 function cloudWarn(){
   $("modeChip").textContent = "অফলাইন (লোকাল)";
-  setTimeout(()=>toast("⚠️ ক্লাউডে সেভ হয়নি — শুধু এই ডিভাইসে আছে"), 2500);
 }
 const FB_ROOT = ()=> db.collection("rebrand").doc(uid);
 async function loadBranding(){
@@ -529,18 +521,16 @@ async function loadProfiles(){
 }
 async function persistProfile(id){
   lsSet(LS.profs, JSON.stringify(profiles));       // লোকাল কপি সবসময়
-  if(USE_FB){
-    try{ await withTimeout(FB_ROOT().collection("profiles").doc(id).set(profiles[id]), 10000); }
-    catch(e){ console.error(e); cloudWarn(); }
-  }
+  if(!USE_FB) return true;
+  try{ await withTimeout(FB_ROOT().collection("profiles").doc(id).set(profiles[id]), 10000); return true; }
+  catch(e){ console.error(e); cloudWarn(); return false; }
 }
 async function removeProfile(id){
   delete profiles[id];
   lsSet(LS.profs, JSON.stringify(profiles));
-  if(USE_FB){
-    try{ await withTimeout(FB_ROOT().collection("profiles").doc(id).delete(), 10000); }
-    catch(e){ console.error(e); cloudWarn(); }
-  }
+  if(!USE_FB) return true;
+  try{ await withTimeout(FB_ROOT().collection("profiles").doc(id).delete(), 10000); return true; }
+  catch(e){ console.error(e); cloudWarn(); return false; }
 }
 
 /* ---------- Init ---------- */
@@ -555,7 +545,7 @@ async function boot(){
   }
   setupWorker();
   $("app").classList.remove("hidden");
-  await afterAuth();
+  await initApp();
  }catch(e){
    console.error("boot error", e);
    $("splash").classList.add("hidden");
@@ -563,7 +553,7 @@ async function boot(){
    toast("চালু হলো, তবে একটি সমস্যা ছিল");
  }
 }
-async function afterAuth(){
+async function initApp(){
   try{
     setupWorker();
     await loadBranding();
@@ -669,15 +659,15 @@ $("newProfileBtn").onclick = async ()=>{
   const nm = prompt("নতুন সোর্সের নাম (যেমন: S.A FLY INTERNATIONAL)");
   if(!nm) return;
   const id=uid4(); profiles[id]={name:nm.trim(), boxes:[]}; activeProfileId=id;
-  await persistProfile(id); refreshProfileSelect(); loadWorking(); renderBoxes();
-  toast("প্রোফাইল তৈরি হলো");
+  const ok = await persistProfile(id); refreshProfileSelect(); loadWorking(); renderBoxes();
+  toast(ok ? "প্রোফাইল তৈরি হলো" : "⚠️ প্রোফাইল শুধু এই ডিভাইসে সেভ হয়েছে — ক্লাউডে হয়নি");
 };
 $("saveProfileBtn").onclick = async ()=>{
   if(!activeProfileId){ toast("আগে একটা প্রোফাইল বানান/বাছুন"); return; }
   profiles[activeProfileId].boxes = deepCopy(workingBoxes);   // commit working → template
-  await persistProfile(activeProfileId); refreshProfileSelect();
+  const ok = await persistProfile(activeProfileId); refreshProfileSelect();
   clearDirty();
-  toast("প্রোফাইল সেভ হলো ✓ (টেমপ্লেট আপডেট)");
+  toast(ok ? "প্রোফাইল সেভ হলো ✓ (টেমপ্লেট আপডেট)" : "⚠️ প্রোফাইল শুধু এই ডিভাইসে সেভ হয়েছে — ক্লাউডে হয়নি");
 };
 $("renameProfileBtn").onclick = async ()=>{
   if(!activeProfileId || !profiles[activeProfileId]){ toast("আগে একটা প্রোফাইল বাছুন"); return; }
@@ -685,16 +675,16 @@ $("renameProfileBtn").onclick = async ()=>{
   if(nm===null) return;
   const t=nm.trim(); if(!t){ toast("নাম খালি রাখা যাবে না"); return; }
   profiles[activeProfileId].name = t;
-  await persistProfile(activeProfileId); refreshProfileSelect();
-  toast("নাম বদলে গেল ✓");
+  const ok = await persistProfile(activeProfileId); refreshProfileSelect();
+  toast(ok ? "নাম বদলে গেল ✓" : "⚠️ নাম শুধু এই ডিভাইসে সেভ হয়েছে — ক্লাউডে হয়নি");
 };
 $("delProfileBtn").onclick = async ()=>{
   if(!activeProfileId || !profiles[activeProfileId]){ toast("আগে একটা প্রোফাইল বাছুন"); return; }
   if(!confirm("\""+profiles[activeProfileId].name+"\" প্রোফাইলটি মুছে ফেলবেন? এর সব বক্স টেমপ্লেট চলে যাবে।")) return;
-  await removeProfile(activeProfileId);
+  const ok = await removeProfile(activeProfileId);
   activeProfileId = Object.keys(profiles)[0] || null;
   loadWorking(); hideBoxPanel(); refreshProfileSelect(); renderBoxes();
-  toast("প্রোফাইল মুছে ফেলা হলো");
+  toast(ok ? "প্রোফাইল মুছে ফেলা হলো" : "⚠️ প্রোফাইল শুধু এই ডিভাইস থেকে মুছেছে — ক্লাউডে মোছা হয়নি");
 };
 
 /* ---------- Profile export / import ---------- */
@@ -714,44 +704,92 @@ $("importProfilesInput").onchange = async e=>{
     const data = JSON.parse(text);
     const incoming = (data && data.profiles) ? data.profiles : data;
     if(!incoming || typeof incoming!=="object") throw new Error("ভুল ফাইল ফরম্যাট");
-    let count=0;
+    let count=0, cloudFailures=0;
     for(const key of Object.keys(incoming)){
       const p = incoming[key]; if(!p || !p.name) continue;
       const id = uid4();                 // নতুন id — বিদ্যমান প্রোফাইলের সাথে সংঘর্ষ এড়াতে
       profiles[id] = { name:p.name, boxes: deepCopy(p.boxes||[]) };
-      await persistProfile(id); count++;
+      if(!(await persistProfile(id))) cloudFailures++;
+      count++;
     }
     if(count===0){ toast("কোনো বৈধ প্রোফাইল পাওয়া যায়নি"); return; }
     refreshProfileSelect();
-    toast(toBn(count)+"টা প্রোফাইল ইমপোর্ট হলো ✓");
+    toast(cloudFailures
+      ? "⚠️ "+toBn(count)+"টা প্রোফাইল ইমপোর্ট হয়েছে, তবে "+toBn(cloudFailures)+"টা শুধু এই ডিভাইসে সেভ হয়েছে — ক্লাউডে হয়নি"
+      : toBn(count)+"টা প্রোফাইল ইমপোর্ট হলো ✓");
   }catch(err){
     console.error(err); toast("ইমপোর্ট ব্যর্থ: ফাইলটি ঠিক আছে কিনা দেখুন");
   }
 };
 
 /* ---------- PDF load & render ---------- */
+const MAX_PDF_BYTES = 30*1024*1024;
+const MAX_PDF_PAGES = 50;
+function pdfErrorMessage(err){
+  const name=(err && err.name)||"", msg=((err && err.message)||"").toLowerCase();
+  if(name==="PasswordException" || msg.includes("password"))
+    return "এই PDF-এ পাসওয়ার্ড আছে — পাসওয়ার্ড ছাড়া কপি আপলোড করুন";
+  if(name==="InvalidPDFException" || msg.includes("invalid pdf") || msg.includes("missing pdf"))
+    return "ফাইলটি বৈধ PDF নয় বা নষ্ট হয়ে গেছে — অন্য কপি চেষ্টা করুন";
+  return "PDF খোলা যায়নি — ফাইলটি ঠিক আছে কিনা দেখে আবার চেষ্টা করুন";
+}
 $("pickPdfBtn").onclick = ()=> $("pdfInput").click();
 $("pdfInput").onchange = async e=>{
-  const f=e.target.files[0]; if(!f) return;
+  const f=e.target.files[0]; e.target.value="";
+  if(!f) return;
   if(!libsReady()){ toast("PDF লাইব্রেরি লোড হয়নি — ইন্টারনেট সংযোগ দরকার"); return; }
-  setupWorker();
-  sourceFileName = f.name.replace(/\.pdf$/i,"") || "ticket";
-  $("fileName").style.display="block"; $("fileName").textContent="📄 "+f.name;
-  const buf = await f.arrayBuffer();
-  pdfBytes = new Uint8Array(buf);
-  // pdf.js consumes the buffer; keep a separate copy for pdf-lib
-  pdfDoc = await pdfjsLib.getDocument({data: pdfBytes.slice()}).promise;
-  pageCount = pdfDoc.numPages; pageNum=1;
-  $("editorCard").classList.remove("hidden");
-  $("pageBar").style.display = pageCount>1 ? "flex" : "none";
-  selectedBoxIdx=-1; hideBoxPanel();
-  updateCardSubs();
-  setCardCollapsed("profileCard", true);
-  setCardCollapsed("pdfCard", true);
-  await renderPage();
+  const isPdf = f.type==="application/pdf" || /\.pdf$/i.test(f.name);
+  if(!isPdf){ toast("শুধু PDF ফাইল আপলোড করা যাবে"); return; }
+  if(f.size>MAX_PDF_BYTES){ toast("PDF ফাইল সর্বোচ্চ ৩০ MB হতে পারবে"); return; }
+  if(f.size===0){ toast("ফাইলটি খালি — বৈধ PDF আপলোড করুন"); return; }
+
+  const btn=$("pickPdfBtn"), oldBtnText=btn.textContent;
+  btn.disabled=true; btn.textContent="⏳ PDF লোড হচ্ছে…";
+  const prev={pdfBytes,pdfDoc,pageNum,pageCount,sourceFileName,selectedBoxIdx,renderW,renderH};
+  try{
+    setupWorker();
+    const buf = await f.arrayBuffer();
+    const head = new TextDecoder("latin1").decode(new Uint8Array(buf.slice(0,5)));
+    if(head!=="%PDF-") throw Object.assign(new Error("Invalid PDF header"),{name:"InvalidPDFException"});
+    const newBytes = new Uint8Array(buf);
+    // pdf.js consumes the buffer; keep a separate copy for pdf-lib
+    const newDoc = await pdfjsLib.getDocument({data: newBytes.slice()}).promise;
+    if(newDoc.numPages>MAX_PDF_PAGES){
+      if(newDoc.destroy) await newDoc.destroy();
+      toast("PDF-এ সর্বোচ্চ ৫০ পৃষ্ঠা থাকতে পারবে — এই ফাইলে "+toBn(newDoc.numPages)+" পৃষ্ঠা আছে");
+      return;
+    }
+    pdfBytes=newBytes; pdfDoc=newDoc; pageCount=newDoc.numPages; pageNum=1;
+    sourceFileName = f.name.replace(/\.pdf$/i,"") || "ticket";
+    selectedBoxIdx=-1; hideBoxPanel();
+    $("editorCard").classList.remove("hidden");
+    $("pageBar").style.display = pageCount>1 ? "flex" : "none";
+    if(!(await renderPage())) throw new Error("render failed");
+    $("fileName").style.display="block"; $("fileName").textContent="📄 "+f.name;
+    updateCardSubs();
+    setCardCollapsed("profileCard", true);
+    setCardCollapsed("pdfCard", true);
+  }catch(err){
+    console.error(err);
+    // ব্যর্থ হলে আগের PDF/অবস্থা ফিরিয়ে আনা
+    ({pdfBytes,pdfDoc,pageNum,pageCount,sourceFileName,selectedBoxIdx,renderW,renderH}=prev);
+    if(pdfDoc){ $("editorCard").classList.remove("hidden"); await renderPage(); }
+    else { $("editorCard").classList.add("hidden"); }
+    toast(pdfErrorMessage(err));
+  }finally{
+    btn.disabled=false; btn.textContent=oldBtnText;
+  }
 };
-$("prevPg").onclick = async ()=>{ if(pageNum>1){pageNum--; selectedBoxIdx=-1; hideBoxPanel(); await renderPage();} };
-$("nextPg").onclick = async ()=>{ if(pageNum<pageCount){pageNum++; selectedBoxIdx=-1; hideBoxPanel(); await renderPage();} };
+$("prevPg").onclick = async ()=>{
+  if(pageNum<=1) return;
+  const old=pageNum; pageNum--; selectedBoxIdx=-1; hideBoxPanel();
+  if(!(await renderPage())){ pageNum=old; await renderPage(); }
+};
+$("nextPg").onclick = async ()=>{
+  if(pageNum>=pageCount) return;
+  const old=pageNum; pageNum++; selectedBoxIdx=-1; hideBoxPanel();
+  if(!(await renderPage())){ pageNum=old; await renderPage(); }
+};
 
 function setZoom(z){
   zoom = Math.max(1, Math.min(4, Math.round(z*10)/10));
@@ -763,21 +801,29 @@ $("zoomOut").onclick = ()=> setZoom(zoom-0.5);
 $("zoomReset").onclick = ()=> setZoom(1);
 
 async function renderPage(){
-  const page = await pdfDoc.getPage(pageNum);
-  const wrapW = $("previewWrap").clientWidth || 320;
-  const baseVp = page.getViewport({scale:1});
-  const scale = (wrapW / baseVp.width) * zoom;
-  const vp = page.getViewport({scale});
-  const canvas=$("pdfCanvas"), ctx=canvas.getContext("2d");
-  const dpr = window.devicePixelRatio||1;
-  canvas.width = vp.width*dpr; canvas.height=vp.height*dpr;
-  canvas.style.width=vp.width+"px"; canvas.style.height=vp.height+"px";
-  ctx.setTransform(dpr,0,0,dpr,0,0);
-  await page.render({canvasContext:ctx, viewport:vp}).promise;
-  renderW=vp.width; renderH=vp.height;
-  $("overlay").style.width=vp.width+"px"; $("overlay").style.height=vp.height+"px";
-  $("pgLabel").textContent = "পৃষ্ঠা "+toBn(pageNum)+" / "+toBn(pageCount);
-  renderBoxes();
+  if(!pdfDoc) return false;
+  try{
+    const page = await pdfDoc.getPage(pageNum);
+    const wrapW = $("previewWrap").clientWidth || 320;
+    const baseVp = page.getViewport({scale:1});
+    const scale = (wrapW / baseVp.width) * zoom;
+    const vp = page.getViewport({scale});
+    const canvas=$("pdfCanvas"), ctx=canvas.getContext("2d");
+    const dpr = window.devicePixelRatio||1;
+    canvas.width = vp.width*dpr; canvas.height=vp.height*dpr;
+    canvas.style.width=vp.width+"px"; canvas.style.height=vp.height+"px";
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    await page.render({canvasContext:ctx, viewport:vp}).promise;
+    renderW=vp.width; renderH=vp.height;
+    $("overlay").style.width=vp.width+"px"; $("overlay").style.height=vp.height+"px";
+    $("pgLabel").textContent = "পৃষ্ঠা "+toBn(pageNum)+" / "+toBn(pageCount);
+    renderBoxes();
+    return true;
+  }catch(err){
+    console.error(err);
+    toast("এই পৃষ্ঠাটি দেখানো যায়নি — আবার চেষ্টা করুন");
+    return false;
+  }
 }
 function toBn(n){ const d="০১২৩৪৫৬৭৮৯"; return String(n).replace(/\d/g,x=>d[x]); }
 
@@ -960,10 +1006,12 @@ ov.onpointerup = function(e){
     _undoStack.push(_dragSnapshot);
     if(_undoStack.length>30) _undoStack.shift();
     refreshUndoBtn();
+    refreshDirty();
   }
   _dragSnapshot=null; _dragChanged=false;
   mode=null; activeIdx=-1;   // changes live in workingBoxes; commit via "প্রোফাইল সেভ"
 };
+ov.onpointercancel = ov.onpointerup;
 
 /* ---------- Add box via buttons (sized to content) ---------- */
 function defaultSizeFor(type){
@@ -1076,6 +1124,17 @@ $("generateBtn").onclick = async ()=>{
   if(!pdfBytes){ toast("আগে PDF আপলোড করুন"); return; }
   if(!libsReady()){ toast("PDF লাইব্রেরি লোড হয়নি — ইন্টারনেট দরকার"); return; }
   if(!activeProfileId || currentBoxes().length===0){ toast("অন্তত একটা বক্স আঁকুন"); return; }
+  const warnings=[];
+  if(currentBoxes().some(b=>b.type==="logo"||b.type==="both") && !branding.logo)
+    warnings.push("লোগোর বক্স আছে, কিন্তু ব্র্যান্ডিংয়ে লোগো আপলোড করা নেই");
+  if(currentBoxes().some(b=>b.type==="text"||b.type==="both")){
+    const missing=[["নাম",branding.name],["ঠিকানা",branding.addr],["ইমেইল",branding.email],["ফোন",branding.phone]]
+      .filter(([,v])=>!(v||"").trim()).map(([k])=>k);
+    if(missing.length) warnings.push("ব্র্যান্ডিংয়ে "+missing.join(", ")+" খালি আছে");
+  }
+  if(currentBoxes().some(b=>b.type==="custom" && !(b.text||"").trim()))
+    warnings.push("একটি কাস্টম টেক্সট বক্স খালি আছে");
+  if(warnings.length && !confirm("সতর্কতা:\n• "+warnings.join("\n• ")+"\n\nতবু PDF তৈরি করবেন?")) return;
   $("generateBtn").disabled=true; $("generateBtn").textContent="তৈরি হচ্ছে… ০%";
   try{
     _outBytes = await buildPdf(pct => { $("generateBtn").textContent="তৈরি হচ্ছে… "+toBn(pct)+"%"; });
@@ -1128,10 +1187,101 @@ function downloadBlob(blob,name){
   a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),3000);
 }
 
+function cleanPdfMetadata(doc){
+  const now=new Date();
+  try{
+    doc.setTitle("INSAF TRAVELS");
+    doc.setAuthor("INSAF TRAVELS");
+    doc.setSubject("");
+    doc.setKeywords([]);
+    doc.setProducer("INSAF TRAVELS");
+    doc.setCreator("INSAF TRAVELS");
+    doc.setCreationDate(now);
+    doc.setModificationDate(now);
+  }catch(e){ console.warn("metadata clean failed", e); }
+}
+function loadImageEl(src){
+  return new Promise((resolve,reject)=>{
+    const img=new Image();
+    img.onload=()=>resolve(img);
+    img.onerror=reject;
+    img.src=src;
+  });
+}
+async function buildPdfFlatten(onProgress){
+  const { PDFDocument } = PDFLib;
+  const out = await PDFDocument.create();
+  const logoEl = branding.logo ? await loadImageEl(branding.logo).catch(()=>null) : null;
+  const textEls = {};
+  async function textElFor(b){
+    const lines=boxLines(b);
+    if(lines.length===0) return null;
+    const url=buildTextImage(lines,b.fontScale);
+    if(!textEls[url]) textEls[url]=await loadImageEl(url);
+    return textEls[url];
+  }
+
+  for(let p=1; p<=pageCount; p++){
+    const page = await pdfDoc.getPage(p);
+    const base = page.getViewport({scale:1});
+    // প্রায় 250 DPI; বড় পৃষ্ঠায় canvas যেন অতিরিক্ত বড় না হয় তাই cap
+    let scale = 250/72;
+    scale = Math.min(scale, 3500/base.width, 3500/base.height,
+                     Math.sqrt(12000000/(base.width*base.height)));
+    scale = Math.max(scale, 0.5);
+    const vp = page.getViewport({scale});
+    const canvas=document.createElement("canvas");
+    canvas.width=Math.round(vp.width); canvas.height=Math.round(vp.height);
+    const ctx=canvas.getContext("2d");
+    ctx.fillStyle="#fff"; ctx.fillRect(0,0,canvas.width,canvas.height);
+    await page.render({canvasContext:ctx, viewport:vp}).promise;
+
+    const boxes=currentBoxes().filter(b=>b.all || b.page===p);
+    for(const b of boxes){
+      const bx=b.x*canvas.width, by=b.y*canvas.height;
+      const bw=b.w*canvas.width, bh=b.h*canvas.height;
+      if(b.type!=="text" && b.type!=="custom"){
+        const bleed=Math.max(1,scale);
+        ctx.fillStyle="#fff";
+        ctx.fillRect(bx-bleed,by-bleed,bw+2*bleed,bh+2*bleed);
+      }
+      for(const rg of boxRegions(b)){
+        const rx=bx+rg.x*bw, ry=by+rg.y*bh, rw=rg.w*bw, rh=rg.h*bh;
+        if(rg.kind==="text"){
+          const img=await textElFor(b);
+          if(!img) continue;
+          const sc=Math.min(rw/img.naturalWidth, rh/img.naturalHeight);
+          ctx.drawImage(img,rx,ry,img.naturalWidth*sc,img.naturalHeight*sc);
+        }else if(rg.kind==="logo" && logoEl){
+          if(rg.fit==="contain"){
+            const sc=Math.min(rw/logoEl.naturalWidth, rh/logoEl.naturalHeight);
+            const dw=logoEl.naturalWidth*sc, dh=logoEl.naturalHeight*sc;
+            ctx.drawImage(logoEl,rx+(rw-dw)/2,ry+(rh-dh)/2,dw,dh);
+          }else{
+            ctx.drawImage(logoEl,rx,ry,rw,rh);
+          }
+        }
+      }
+    }
+
+    const blob=await new Promise(res=>canvas.toBlob(res,"image/jpeg",0.92));
+    if(!blob) throw new Error("পৃষ্ঠার ছবি তৈরি করা যায়নি");
+    const jpg=await out.embedJpg(new Uint8Array(await blob.arrayBuffer()));
+    const outPage=out.addPage([base.width,base.height]);
+    outPage.drawImage(jpg,{x:0,y:0,width:base.width,height:base.height});
+    if(onProgress) onProgress(Math.round(p/pageCount*100));
+  }
+  cleanPdfMetadata(out);
+  return await out.save();
+}
+
 async function buildPdf(onProgress){
-  const { PDFDocument, rgb } = PDFLib;
+  if($("secureFlatten") && $("secureFlatten").checked) return buildPdfFlatten(onProgress);
+  const { PDFDocument, rgb, PDFName } = PDFLib;
   const doc = await PDFDocument.load(pdfBytes.slice());
   const pages = doc.getPages();
+  // পুরোনো annotation/link সরানো (সম্ভব হলে)
+  pages.forEach(page=>{ try{ page.node.delete(PDFName.of("Annots")); }catch(_){} });
 
   // embed logo once
   let logoImg=null, logoAR2=1;
@@ -1198,6 +1348,7 @@ async function buildPdf(onProgress){
       }
     }
   }
+  cleanPdfMetadata(doc);
   return await doc.save();
 }
 
